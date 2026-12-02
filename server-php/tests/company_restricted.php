@@ -20,9 +20,9 @@ use Aicountly\Api\Ops\OpsStatus;
 echo "\nCompany lifecycle: a read-only Smart Books / Inventory company (deferred, not failed)\n";
 
 /** Books' 423 (CompanyReadOnlyGuard::refusalBody). */
-function stubRestricted(string $pathFragment, string $lifecycle = 'restricted', ?string $until = '2026-11-28T00:00:00Z'): void
+function stubRestricted(string $pathFragment, string $lifecycle = 'restricted', ?string $until = '2099-11-28T00:00:00Z'): void
 {
-    $message = 'This company is read-only until 28 Nov 2026 because its subscription ended. Renew to make changes, or export your data.';
+    $message = 'This company is read-only until 28 Nov 2099 because its subscription ended. Renew to make changes, or export your data.';
     file_put_contents(sys_get_temp_dir() . '/stub-control.json', json_encode(['path' => $pathFragment, 'status' => 423, 'body' => [
         'status' => 423, 'code' => 'COMPANY_RESTRICTED', 'message' => $message, 'restricted_until' => $until, 'lifecycle' => $lifecycle,
         'error' => ['code' => 'COMPANY_RESTRICTED', 'message' => $message, 'restricted_until' => $until, 'lifecycle' => $lifecycle],
@@ -59,7 +59,7 @@ check('a read-only Smart Books company keeps the bill\'s command, says until whe
     [$bills, $requestId] = restrictedBill($ctx, $auth, 'LCY');
 
     stubRestricted('vouchers/drafts');
-    assertThrows(static fn () => $bills->post($requestId), 'read-only until 28 Nov 2026', 'the person is told why and until when');
+    assertThrows(static fn () => $bills->post($requestId), 'read-only until 28 Nov 2099', 'the person is told why and until when');
     stubRecover();
 
     $command = booksCommand();
@@ -72,7 +72,7 @@ check('a read-only Smart Books company keeps the bill\'s command, says until whe
 
     assertSame(0, IntegrationCommand::reviewRestricted(50, static fn (): array => ['known' => true, 'status' => 'active', 'lifecycle' => 'active'])['companies'], 'not looked at again within the hour');
     dueNow();
-    $wait = IntegrationCommand::reviewRestricted(50, static fn (): array => ['known' => true, 'status' => 'active', 'lifecycle' => 'restricted', 'restricted_until' => '2026-11-28T00:00:00Z']);
+    $wait = IntegrationCommand::reviewRestricted(50, static fn (): array => ['known' => true, 'status' => 'active', 'lifecycle' => 'restricted', 'restricted_until' => '2099-11-28T00:00:00Z']);
     assertSame(1, $wait['waiting'], 'still read-only: waits');
     dueNow();
     $ready = IntegrationCommand::reviewRestricted(50, static fn (): array => ['known' => true, 'status' => 'active', 'lifecycle' => 'active']);
@@ -106,7 +106,7 @@ check('the company deleted in Manage, or purged in Books, drops the command with
 });
 
 check('Manage is asked for the target product, with the product service key', function () {
-    file_put_contents(sys_get_temp_dir() . '/stub-lifecycle.json', json_encode(['55' => ['lifecycle' => 'restricted', 'restricted_until' => '2026-11-28T00:00:00Z']]));
+    file_put_contents(sys_get_temp_dir() . '/stub-lifecycle.json', json_encode(['55' => ['lifecycle' => 'restricted', 'restricted_until' => '2099-11-28T00:00:00Z']]));
     $before = getenv('MANAGE_PRODUCT_SERVICE_KEY');
     putenv('MANAGE_PRODUCT_SERVICE_KEY=test-manage-product-key');
     try {
@@ -115,7 +115,7 @@ check('Manage is asked for the target product, with the product service key', fu
         putenv($before === false ? 'MANAGE_PRODUCT_SERVICE_KEY' : 'MANAGE_PRODUCT_SERVICE_KEY=' . $before);
         @unlink(sys_get_temp_dir() . '/stub-lifecycle.json');
     }
-    assertSame(['known' => true, 'status' => 'active', 'lifecycle' => 'restricted', 'restricted_until' => '2026-11-28T00:00:00Z'], $answer, 'Manage\'s answer');
+    assertSame(['known' => true, 'status' => 'active', 'lifecycle' => 'restricted', 'restricted_until' => '2099-11-28T00:00:00Z'], $answer, 'Manage\'s answer');
     assertSame(false, RestrictedTarget::manageStatus(55, 'books')['known'], 'no key: unknown, never "active"');
 });
 
@@ -129,7 +129,7 @@ check('a read-only Inventory company keeps the receipt\'s command and says until
     stubRestricted('inventory-documents');
     assertThrows(
         static fn () => (new \Aicountly\Api\Domain\ReceiptService($ctx, $auth))->request((int) $po['po_id'], []),
-        'The target company in Inventory is read-only until 28 Nov 2026',
+        'The target company in Inventory is read-only until 28 Nov 2099',
         'the person is told why and until when',
     );
     stubRecover();
