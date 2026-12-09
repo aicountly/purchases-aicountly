@@ -18,6 +18,7 @@ import { useNavigate } from 'react-router-dom'
 import { ArrowRight, Send, ShieldCheck, Sparkles, X } from 'lucide-react'
 import { api, ApiError } from '../../services/api'
 import { usePurchases } from '../../context/PurchasesContext'
+import { BuyCreditsLink } from '../BuyCreditsLink'
 import type { AskAnswer } from '../types'
 
 /**
@@ -187,7 +188,9 @@ function Answer({ answer, onOpen }: { answer: AskAnswer; onOpen: (route: string)
       )}
 
       {answer.uncertainty && (
-        <p style={{ color: 'var(--aic-text-muted)', fontSize: 11.5 }}>{answer.uncertainty}</p>
+        <p style={{ color: 'var(--aic-text-muted)', fontSize: 11.5 }}>
+          {answer.uncertainty} <BuyCreditsLink href={answer.buy_url} />
+        </p>
       )}
 
       {answer.sources.length > 0 && (

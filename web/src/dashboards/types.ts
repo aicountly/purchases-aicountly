@@ -392,6 +392,8 @@ export interface AskAnswer {
   records: Record<string, unknown>[]
   calculation: string | null
   uncertainty: string | null
+  /** Where AI credits are bought, when `uncertainty` says the AI allowance is used up and buying them would lift it. */
+  buy_url?: string | null
   next_action: { label: string; route: string | null; filters?: Record<string, string> } | null
   suggestions?: { id: string; question: string }[]
   ai?: { available: boolean; reason: string | null }
