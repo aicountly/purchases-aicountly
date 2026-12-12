@@ -116,6 +116,9 @@ php "$ROOT/tests/launch_readiness.php" || status=$?
 # Launch readiness phase 2: health `ready` with the documented settings, the GST purchase order, a new
 # supplier from the order editor, sticky removal of a workspace member, headers and the manual CI.
 php "$ROOT/tests/launch_readiness_p2.php" || status=$?
+# The buyer's mobile and email on the purchase order: which branch Manage is asked about, what its
+# answer means, where it prints, and the company-row fallback when Manage's branch master is not read.
+php "$ROOT/tests/branch_contact.php" || status=$?
 # Register filters: GST quick filters and amount / supplier on the list screens, as SQL on real rows.
 php "$ROOT/tests/register_filters.php" || status=$?
 # The fleet alignment: plan limits from companyinfo's plan, workspace-wide access seated on first entry,

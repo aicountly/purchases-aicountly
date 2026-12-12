@@ -10,8 +10,8 @@ use Aicountly\Api\ManageStateMaster;
  * The purchase order as the supplier receives it.
  *
  * Drawn from the order as stored, plus what other products own read at the moment of printing —
- * never stored here: the company from Manage, the buyer's GST registration from Smart Books' branch
- * GST, the supplier's GSTIN, state and address from their Books ledger, the ship-to warehouse and
+ * never stored here: the company from Manage, the buyer's mobile and email from Manage's branch
+ * master (PrintContact), the buyer's GST registration from Smart Books' branch GST, the supplier's GSTIN, state and address from their Books ledger, the ship-to warehouse and
  * the items (names, HSN/SAC) from Inventory. Anything that could not be read prints as "Not known"
  * (or the id) rather than stopping the document.
  *
@@ -32,7 +32,9 @@ final class PurchaseOrderDocument
 
     /**
      * @param array<string, mixed> $po        the order with its lines
-     * @param array<string, mixed> $company   Manage's companyinfo, or []
+     * @param array<string, mixed> $company   Manage's companyinfo, or []; plus print_mobile / print_email,
+     *                                        the buyer's contact for the order's branch (PrintContact) —
+     *                                        printed under the GSTIN line and in "Bill to" when not empty
      * @param array<int, string>   $itemNames item_id => name, from Inventory
      * @param array<string, mixed> $parties   read now from Books / Inventory (PurchaseOrderService::document):
      *   buyer    {gstin, state_code}           the GST registration this order is raised under
@@ -79,6 +81,12 @@ final class PurchaseOrderDocument
         $pdf->textRight('Dated ' . $po['po_date'] . ((int) ($po['version_no'] ?? 0) > 0 ? '  ·  Amendment ' . (int) $po['version_no'] : ''), $right, 9, PdfDocument::FONT_REGULAR, self::MUTED);
         $pdf->advance(12);
         $pdf->text('GSTIN ' . self::orNotKnown($buyer['gstin'] ?? null) . '  ·  State ' . PurchaseOrderTax::stateLabel($buyerState), $left, 9, PdfDocument::FONT_REGULAR, self::MUTED);
+        // The branch's mobile and email (Manage's branch master), each only when there is one.
+        $contact = PrintContact::parts($company);
+        if ($contact !== []) {
+            $pdf->advance(12);
+            $pdf->text(PdfDocument::clip(implode('  ·  ', $contact), $pdf->contentWidth(), 9), $left, 9, PdfDocument::FONT_REGULAR, self::MUTED);
+        }
         $pdf->advance(20);
 
         // Parties: supplier, bill to, ship to.
@@ -87,7 +95,7 @@ final class PurchaseOrderDocument
             ['Supplier', (string) ($po['supplier_name_snapshot'] ?? ('Supplier account ' . $po['supplier_account_id'])), (string) ($supplier['address'] ?? ''),
                 ['GSTIN ' . self::orNotKnown($supplier['gstin'] ?? null), 'State ' . PurchaseOrderTax::stateLabel(self::code($supplier['state_code'] ?? null))]],
             ['Bill to', $companyName, $companyAddress,
-                ['GSTIN ' . self::orNotKnown($buyer['gstin'] ?? null), 'State ' . PurchaseOrderTax::stateLabel($buyerState)]],
+                array_merge(['GSTIN ' . self::orNotKnown($buyer['gstin'] ?? null), 'State ' . PurchaseOrderTax::stateLabel($buyerState)], $contact)],
             ['Ship to', (string) ($shipTo['name'] ?? $companyName), (string) ($shipTo['address'] ?? ($shipTo === [] ? $companyAddress : '')), []],
         ];
         $top = $pdf->y();
