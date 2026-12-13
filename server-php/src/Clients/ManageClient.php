@@ -60,6 +60,20 @@ final class ManageClient extends ApiClient
     }
 
     /**
+     * One branch of the company, from Manage's branch master: GET branch/info/{bo_id}?cmp_id=.
+     *
+     * Read for a printed document's contact line. `data.email` and `data.mobile` are the values
+     * to print — the branch's own, or field by field the company's when the branch has none or
+     * is "Same as company"; `data.contact` is what the branch master itself holds, for edit forms.
+     * An older Manage answers without `email` / `mobile` (Pdf\PrintContact::resolve falls back).
+     * Optional-call timeouts: a document prints without it.
+     */
+    public function branchInfo(int $boId, int $cmpId): array
+    {
+        return $this->request('GET', 'branch/info/' . $boId . self::query(['cmp_id' => $cmpId]), null, ['Authorization' => $this->authorization]);
+    }
+
+    /**
      * Where a company stands in Manage's data lifecycle for ONE product, asked product-to-product:
      * GET internal/company-status?ids=<id>&app=<app> with MANAGE_PRODUCT_SERVICE_KEY. Read for
      * commands held because that product answered 423 COMPANY_RESTRICTED (RestrictedTarget).

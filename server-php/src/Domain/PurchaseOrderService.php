@@ -337,7 +337,8 @@ final class PurchaseOrderService
      * The order's document, as the supplier would receive it, and the fact that it was prepared.
      *
      * The names on it are read now from the products that own them (Manage, Inventory) and not
-     * stored. Its fingerprint — of what the order says — is recorded, so a later "sent" names
+     * stored — the buyer's mobile and email among them, from Manage's branch master
+     * (branch/info) for the order's branch. Its fingerprint — of what the order says — is recorded, so a later "sent" names
      * exactly which version went out, and an amended order is visibly a different document.
      *
      * @return array{pdf: string, fingerprint: string, file_name: string}
@@ -355,10 +356,26 @@ final class PurchaseOrderService
 
         $fingerprint = self::fingerprint($po);
         $company = [];
-        $info = (new \Aicountly\Api\Clients\ManageClient())->withSession($this->auth->sesKey())->companyInfo($this->ctx->cmpId);
+        $manage = (new \Aicountly\Api\Clients\ManageClient())->withSession($this->auth->sesKey());
+        $info = $manage->companyInfo($this->ctx->cmpId);
         if ($info['ok']) {
             $company = (array) ($info['body']['data'] ?? $info['body'] ?? []);
         }
+        // The buyer's mobile and email, from Manage's branch master for the order's branch (the
+        // head office for a company-level order) — PrintContact. Best effort like the rest: a
+        // Manage that did not answer companyinfo is not asked a second time, and a branch that
+        // could not be read prints the company row's contact, or none.
+        $branchInfo = null;
+        $contactBranch = \Aicountly\Api\Pdf\PrintContact::branchId($po, $company);
+        if ($info['ok'] && $contactBranch > 0) {
+            $branch = $manage->branchInfo($contactBranch, $this->ctx->cmpId);
+            if ($branch['ok'] && is_array($branch['body']['data'] ?? null)) {
+                $branchInfo = $branch['body']['data'];
+            }
+        }
+        $contact = \Aicountly\Api\Pdf\PrintContact::resolve($branchInfo, $company);
+        $company['print_mobile'] = $contact['mobile'];
+        $company['print_email'] = $contact['email'];
         $names = [];
         $hsn = [];
         $itemIds = array_values(array_filter(array_map(static fn ($l) => $l['item_id'] === null ? null : (int) $l['item_id'], $po['lines'])));

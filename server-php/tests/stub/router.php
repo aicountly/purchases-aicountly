@@ -494,6 +494,41 @@ if (str_contains($path, '/companies') && !str_contains($path, '/companyinfo')) {
     exit;
 }
 
+if (preg_match('#/branch/info/(\d+)$#', $path, $bi) === 1 && $method === 'GET') {
+    // Manage's branch master, one branch (tests/branch_contact.php). `email` and `mobile` are the
+    // values to PRINT — the branch's own, or the company's where the branch has none or is "Same as
+    // company"; `contact` is what the branch master itself holds. By default a branch with no
+    // contact in a company with none. stub-manage-branch-info.json {"<bo_id>": {"email": …,
+    // "mobile": …, "contact": {…}}} says otherwise for one branch. Modes: manage_branch_info_down
+    // answers 503; manage_branch_info_legacy answers as a Manage from before the contact fields,
+    // with neither `email` nor `mobile`.
+    if (!empty($modes['manage_branch_info_down'])) {
+        http_response_code(503);
+        echo json_encode(['success' => false, 'message' => 'Service unavailable']);
+        exit;
+    }
+    $boId = (int) $bi[1];
+    $branch = [
+        'bo_id'     => $boId,
+        'hobo_name' => 'Branch ' . $boId,
+        'mark_ho'   => 0,
+        'address'   => ['addr1' => '', 'addr2' => '', 'city' => '', 'state_id' => '', 'country_id' => '', 'pincode' => ''],
+        'tan'       => [],
+        'email'     => '',
+        'mobile'    => '',
+        'contact'   => ['same_as_company' => true, 'email' => '', 'mobile' => ''],
+    ];
+    $says = json_decode((string) @file_get_contents(sys_get_temp_dir() . '/stub-manage-branch-info.json'), true);
+    if (is_array($says) && is_array($says[(string) $boId] ?? null)) {
+        $branch = $says[(string) $boId] + $branch;
+    }
+    if (!empty($modes['manage_branch_info_legacy'])) {
+        unset($branch['email'], $branch['mobile'], $branch['contact']);
+    }
+    echo json_encode(['success' => '1', 'data' => $branch]);
+    exit;
+}
+
 if (str_contains($path, '/companyinfo')) {
     // Manage's real answer shape — CompanyModel::companyInfo reports the caller's
     // role three ways for three generations of caller. `role` here is the stub's
