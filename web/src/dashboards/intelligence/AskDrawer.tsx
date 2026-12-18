@@ -20,6 +20,7 @@ import { ArrowRight, Send, Sparkles } from 'lucide-react'
 import { api, ApiError } from '../../services/api'
 import { usePurchases } from '../../context/PurchasesContext'
 import { Badge, DataTable, EmptyState } from '../shell'
+import { BuyCreditsLink } from '../BuyCreditsLink'
 import { Drawer } from '../Drawer'
 import type { AskAnswer, Panel } from '../types'
 
@@ -227,7 +228,9 @@ function Answer({
       {answer.uncertainty && (
         <section>
           <h3>What might be missing</h3>
-          <p>{answer.uncertainty}</p>
+          <p>
+            {answer.uncertainty} <BuyCreditsLink href={answer.buy_url} />
+          </p>
         </section>
       )}
 

@@ -107,6 +107,9 @@ final class AskEngine
         $catalogue = self::catalogue();
         $method = 'rules';
         $aiError = null;
+        // Where AI credits are bought, when AI Pulse refused for a used-up allowance that buying
+        // them would lift (AiClient says so); shown as a link beside the words that say it.
+        $aiBuyUrl = null;
 
         $intentId = $forcedIntent;
         if ($intentId !== null && !self::isKnown($intentId, $catalogue)) {
@@ -129,6 +132,7 @@ final class AskEngine
                 $method = 'ai_routed';
             } else {
                 $aiError = $classified['error'];
+                $aiBuyUrl = $classified['buy_url'] ?? null;
             }
         }
 
@@ -145,6 +149,7 @@ final class AskEngine
                 'records'     => [],
                 'calculation' => null,
                 'uncertainty' => $aiError ?? 'The question did not match any of the approved questions listed below.',
+                'buy_url'     => $aiBuyUrl,
                 'next_action' => ['label' => 'Open the AI Insights questions', 'route' => '/dashboard/ai-insights'],
             ];
         }
@@ -213,7 +218,15 @@ final class AskEngine
                 }
             } else {
                 $aiError = $narrated['error'];
+                $aiBuyUrl = $narrated['buy_url'] ?? null;
             }
+        }
+
+        $uncertainty = $result['uncertainty'] ?? $aiError;
+        if ($aiBuyUrl !== null && $aiError !== null && $uncertainty !== $aiError) {
+            // Buying AI credits is something the person can do now: said beside the answer's own
+            // caveat rather than hidden behind it.
+            $uncertainty .= ' ' . $aiError;
         }
 
         return [
@@ -228,7 +241,8 @@ final class AskEngine
             'sources'     => $result['sources'],
             'records'     => $result['records'],
             'calculation' => $result['calculation'],
-            'uncertainty' => $result['uncertainty'] ?? $aiError,
+            'uncertainty' => $uncertainty,
+            'buy_url'     => $aiBuyUrl,
             'next_action' => $result['next_action'],
         ];
     }

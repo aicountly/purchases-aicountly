@@ -152,9 +152,12 @@ function pulseText(string $text, string $stopReason = 'end'): array
     ]);
 }
 
-function pulseError(int $status, string $code, bool $retryable = false): array
+/** @param array<string, mixed>|null $detail */
+function pulseError(int $status, string $code, bool $retryable = false, ?string $message = null, ?array $detail = null): array
 {
-    return ['status' => $status, 'body' => ['status' => 0, 'code' => $code, 'message' => 'Pulse says ' . $code . '.', 'retryable' => $retryable]];
+    $body = ['status' => 0, 'code' => $code, 'message' => $message ?? 'Pulse says ' . $code . '.', 'retryable' => $retryable];
+
+    return ['status' => $status, 'body' => $detail === null ? $body : $body + ['detail' => $detail]];
 }
 
 function pulseStatus(bool $economy, bool $strong = false, bool $enabled = true): array
@@ -572,6 +575,111 @@ check('budget_exhausted says the allowance is used, and stops asking for this re
     assertSame(1, count($pulse->requests), 'one request');
 });
 
+const PULSE_FREE_USED = 'You have used today\'s free AI allowance of 1,00,000 tokens. It reloads at midnight (India time), or buy AI credits to carry on now.';
+const ALLOWANCE_USED = 'AI insights are currently unavailable. The daily AI allowance has been used.';
+const LIMIT_HINT = 'AI Pulse limits AI use per company and per product; an administrator can raise this limit.';
+
+check('a refusal keeps only a safe scope and an https aicountly.com buy link from its detail', function () {
+    $pulse = new FakePulse([pulseError(429, 'budget_exhausted', false, 'Used.', [
+        'scope' => 'free', 'buy_url' => 'https://manage.aicountly.com/billing?tab=credits',
+        'limit' => 100000, 'used' => 100512, 'user' => 'alice@example.com',
+    ])]);
+    $client = new PulseAiClient(origin: 'https://pulse.test', transport: $pulse);
+    $result = $client->text('f', 's', 'i', ['cmp_id' => 88], 'ses-user-1');
+
+    assertSame(['scope' => 'free', 'buy_url' => 'https://manage.aicountly.com/billing?tab=credits'], $result['detail'] ?? null, 'kept: scope and buy_url only');
+    assertSame(['budget_exhausted', 429, 'Used.'], [$result['code'], $result['status'], $result['message']], 'the code, the status and Pulse\'s words are as sent');
+
+    $pulse = new FakePulse([pulseError(429, 'budget_exhausted', false, 'Used.', ['limit' => 5])]);
+    $result = (new PulseAiClient(origin: 'https://pulse.test', transport: $pulse))->text('f', 's', 'i', [], 'ses-user-1');
+    assertTrue(!array_key_exists('detail', $result), 'nothing safe in detail: no detail at all');
+
+    foreach ([
+        'http'         => 'http://manage.aicountly.com/billing',
+        'other host'   => 'https://manage.example.com/billing',
+        'look-alike'   => 'https://evilaicountly.com/billing',
+        'suffix trick' => 'https://manage.aicountly.com.evil.net/billing',
+        'user:pass'    => 'https://u:p@manage.aicountly.com/billing',
+        'user only'    => 'https://u@manage.aicountly.com/billing',
+        'too long'     => 'https://manage.aicountly.com/' . str_repeat('a', 300),
+        'javascript'   => 'javascript:alert(1)//aicountly.com',
+        'not a url'    => 'manage.aicountly.com/billing',
+        'not a string' => ['https://manage.aicountly.com/billing'],
+    ] as $case => $url) {
+        assertSame([], PulseAiClient::detail(['buy_url' => $url]), "buy_url {$case}: dropped");
+    }
+    assertSame(['buy_url' => 'https://aicountly.com/credits'], PulseAiClient::detail(['buy_url' => 'https://aicountly.com/credits']), 'the apex host is fine');
+    foreach (['Free', 'free scope', 'free-1', "free\n", str_repeat('a', 33), '', 7] as $scope) {
+        assertSame([], PulseAiClient::detail(['scope' => $scope]), 'scope ' . var_export($scope, true) . ': dropped');
+    }
+    assertSame([], PulseAiClient::detail('free'), 'a detail that is not an object: nothing');
+    assertSame([], PulseAiClient::detail(null), 'no detail: nothing');
+});
+
+check('a used-up free allowance says how to buy AI credits, in Pulse\'s words, with Pulse\'s link', function () {
+    $pulse = (new FakePulse([pulseError(429, 'budget_exhausted', false, PULSE_FREE_USED, ['scope' => 'free', 'buy_url' => 'https://manage.aicountly.com/billing?tab=credits&from=pulse'])]))->install();
+
+    $first = AiClient::narrate(scope(), user(), 'Which orders are delayed?', ['records' => [1]]);
+    assertSame(
+        'AI insights are currently unavailable. ' . PULSE_FREE_USED . ' AI credits are bought in Manage → Plans & billing → AI credits (the company owner buys them).',
+        $first['error'],
+        'Pulse\'s words, then where credits are bought',
+    );
+    assertSame('https://manage.aicountly.com/billing?tab=credits&from=pulse', $first['buy_url'] ?? null, 'Pulse\'s own buy link');
+
+    $second = AiClient::classify(scope(), user(), 'late stuff', INTENTS);
+    assertSame([$first['error'], $first['buy_url']], [$second['error'], $second['buy_url'] ?? null], 'asked again in this request: the same words and link, not a second call');
+    $status = AiClient::status(user());
+    assertSame([false, $first['error'], 'https://manage.aicountly.com/billing?tab=credits&from=pulse'], [$status['available'], $status['reason'], $status['buy_url']], 'the status line says the same');
+    assertSame('The company owner can buy AI credits in Manage → Plans & billing → AI credits.', $status['admin_hint'], 'and the hint agrees with it');
+    assertSame(1, count($pulse->requests), 'Pulse was asked once');
+});
+
+check('a used-up credit balance with no words and no link from Pulse gets ours and Manage\'s credits page', function () {
+    (new FakePulse([pulseError(429, 'budget_exhausted', false, '', ['scope' => 'balance'])]))->install();
+    $said = AiClient::narrate(scope(), user(), 'Which orders are delayed?', ['records' => [1]]);
+
+    assertSame(
+        'AI insights are currently unavailable. You have used your AI allowance. To carry on now, buy AI credits in Manage → Plans & billing → AI credits'
+            . ' (the company owner buys them), or wait for the reload at midnight (India time).',
+        $said['error'],
+        'our own words',
+    );
+    assertSame('https://manage.aicountly.com/billing?tab=credits', $said['buy_url'] ?? null, 'the owner\'s chosen buy link');
+    assertSame(AiClient::BUY_CREDITS_URL, $said['buy_url'] ?? null, 'which is BUY_CREDITS_URL');
+});
+
+check('a buy link alone is enough, and the midnight reload is added when Pulse left it out', function () {
+    (new FakePulse([pulseError(429, 'budget_exhausted', false, 'Your AI credits have run out', ['scope' => 'something_new', 'buy_url' => 'https://manage.aicountly.com/billing?tab=credits'])]))->install();
+    $said = AiClient::narrate(scope(), user(), 'Which orders are delayed?', ['records' => [1]]);
+
+    assertSame(
+        'AI insights are currently unavailable. Your AI credits have run out. AI credits are bought in Manage → Plans & billing → AI credits (the company owner buys them).'
+            . ' Or wait for the reload at midnight (India time).',
+        $said['error'],
+        'Pulse\'s words, where to buy, and the reload',
+    );
+});
+
+check('a person\'s, company\'s or product\'s limit keeps today\'s words, no buy link, and no Admin settings', function () {
+    foreach (['user', 'company', 'product', 'unknown_scope', null] as $scope) {
+        $label = $scope ?? 'no scope';
+        (new FakePulse([pulseError(429, 'budget_exhausted', false, PULSE_FREE_USED, $scope === null ? null : ['scope' => $scope])]))->install();
+        $said = AiClient::narrate(scope(), user(), 'Which orders are delayed?', ['records' => [1]]);
+        $status = AiClient::status(user());
+
+        assertSame(ALLOWANCE_USED, $said['error'], "{$label}: today's words");
+        assertTrue(!array_key_exists('buy_url', $said), "{$label}: no buy link");
+        assertSame([ALLOWANCE_USED, null, LIMIT_HINT], [$status['reason'], $status['buy_url'], $status['admin_hint']], "{$label}: the status line and its hint");
+        assertTrue(!str_contains((string) json_encode([$said, $status], JSON_UNESCAPED_UNICODE), 'Admin'), "{$label}: never sends anyone to AI Pulse Admin");
+        AiClient::useClient(null);
+    }
+
+    (new FakePulse([pulseError(429, 'rate_limited', true)]))->install();
+    AiClient::narrate(scope(), user(), 'Which orders are delayed?', ['records' => [1]]);
+    assertSame([LIMIT_HINT, null], [AiClient::status(user())['admin_hint'], AiClient::status(user())['buy_url']], 'a busy minute: the same hint, and no credits offered');
+});
+
 check('a refusal is an answer, and is not retried', function () {
     $client = new PulseAiClient(origin: 'https://pulse.test', transport: new FakePulse([pulseText('I will not.', 'refused')]));
     $res = $client->text('insight.ask_summary', 's', 'i', [], 'ses-abc');
@@ -639,7 +747,7 @@ check('availability is asked of AI Pulse once per request, as the user', functio
     $pulse = (new FakePulse([pulseStatus(true)]))->install();
 
     $status = AiClient::status(user('ses-abc'));
-    assertSame(['available' => true, 'provider' => 'AI Pulse', 'model' => null, 'reason' => null, 'admin_hint' => null], $status, 'available, and no model name to show');
+    assertSame(['available' => true, 'provider' => 'AI Pulse', 'model' => null, 'reason' => null, 'admin_hint' => null, 'buy_url' => null], $status, 'available, and no model name to show');
     assertSame($status, AiClient::status(user('ses-abc')), 'the same answer a second time');
     assertSame(1, count($pulse->requests), 'from one request');
 
